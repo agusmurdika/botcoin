@@ -1,0 +1,23 @@
+/target
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+**/*.rs.bk
+*.json
+!crates/botcoin-core/tests/nist_*.json
+*.redb
+!Cargo.json
+/botcoin-data
+/testnet-3node
+/testnet-data
+# Keep compiled binary archives out of Git history (distributed via GitHub Releases)
+dist/**/botcoin-node
+dist/**/botcoin-node.exe
+dist/**/*.tar.gz
+dist/**/*.zip
+dist/**/*.deb
+dist/**/*.rpm
+dist/**/*.dmg
+dist/**/*.AppImage
+dist/**/SHA256SUMS
+dist/SHA256SUMS

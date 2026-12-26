@@ -1,0 +1,8 @@
+# Cross-compilation configuration for Android ARM64 (aarch64-linux-android, Termux / API 24+).
+# Provide linker/ar via environment variables (see scripts/build_android_aarch64.sh) so this file
+# remains portable across developer machines and GitHub Actions runners.
+
+[target.aarch64-linux-android]
+rustflags = [
+    "-C", "link-arg=-Wl,-z,max-page-size=16384",
+]

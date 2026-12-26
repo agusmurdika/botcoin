@@ -1,0 +1,31 @@
+[package]
+name = "botcoin-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "botcoin-node"
+path = "src/main.rs"
+
+[dependencies]
+botcoin-core = { version = "0.3.0", path = "../botcoin-core" }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+rand.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+rcgen.workspace = true
+clap.workspace = true
+tokio.workspace = true
+axum.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

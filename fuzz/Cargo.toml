@@ -1,0 +1,79 @@
+[package]
+name = "botcoin-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+botcoin-core = { path = "../crates/botcoin-core" }
+botcoin-node = { path = "../crates/botcoin-node" }
+
+[[bin]]
+name = "tx_deser"
+path = "fuzz_targets/tx_deser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "block_deser"
+path = "fuzz_targets/block_deser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "p2p_parser"
+path = "fuzz_targets/p2p_parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compact_target"
+path = "fuzz_targets/compact_target.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "address_decode"
+path = "fuzz_targets/address_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "merkle_tree"
+path = "fuzz_targets/merkle_tree.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wallet_recovery"
+path = "fuzz_targets/wallet_recovery.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pq_signature"
+path = "fuzz_targets/pq_signature.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wallet_parser"
+path = "fuzz_targets/wallet_parser.rs"
+test = false
+doc = false
+bench = false

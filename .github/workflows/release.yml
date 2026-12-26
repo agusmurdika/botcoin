@@ -1,0 +1,259 @@
+name: BotCoin Multi-Platform Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach to a Draft GitHub Release (e.g. v0.3.0)"
+        required: true
+        default: "v0.3.0"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-linux:
+    name: Linux (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            deb_arch: amd64
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+            deb_arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake perl pkg-config dpkg
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build release botcoin-node (all PQ features enabled)
+        run: cargo build --release --locked --target ${{ matrix.target }} --bin botcoin-node
+      - name: Verify binary (file, readelf, --version)
+        run: |
+          BIN="target/${{ matrix.target }}/release/botcoin-node"
+          strip --strip-debug "$BIN" || true
+          file "$BIN"
+          readelf -h "$BIN"
+          readelf -d "$BIN" | grep NEEDED || true
+          "$BIN" --version
+      - name: Package .tar.gz and .deb
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          OUT="release-artifacts"
+          mkdir -p "$OUT" "pkg-tar"
+          cp "target/${{ matrix.target }}/release/botcoin-node" pkg-tar/
+          cp README.md LICENSE SECURITY.md pkg-tar/
+          tar -C pkg-tar -czf "$OUT/botcoin-${TAG}-${{ matrix.target }}.tar.gz" .
+
+          DEB_ROOT="pkg-deb/botcoin_${VER}_${{ matrix.deb_arch }}"
+          mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/doc/botcoin"
+          install -m 0755 "target/${{ matrix.target }}/release/botcoin-node" "$DEB_ROOT/usr/bin/botcoin-node"
+          install -m 0644 README.md LICENSE SECURITY.md "$DEB_ROOT/usr/share/doc/botcoin/"
+          cat > "$DEB_ROOT/DEBIAN/control" <<EOF
+          Package: botcoin
+          Version: ${VER}
+          Section: net
+          Priority: optional
+          Architecture: ${{ matrix.deb_arch }}
+          Maintainer: BotCoin Contributors <https://github.com/agusmurdika/botcoin>
+          Description: BotCoin Post-Quantum-Ready Full Node (ML-DSA-65, X25519MLKEM768 TLS 1.3, redb)
+          EOF
+          dpkg-deb --build "$DEB_ROOT" "$OUT/botcoin_${VER}_${{ matrix.deb_arch }}.deb"
+
+          (cd "$OUT" && sha256sum * > "SHA256SUMS-linux-${{ matrix.deb_arch }}.txt")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.deb_arch }}
+          path: release-artifacts/*
+
+  build-windows:
+    name: Windows (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            arch_label: x86_64
+            native_run: true
+          - target: aarch64-pc-windows-msvc
+            arch_label: aarch64
+            native_run: false
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install NASM (for aws-lc-sys x86_64)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: choco install nasm -y --no-progress
+      - name: Build release botcoin-node (all PQ features enabled)
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\Program Files\NASM") { $env:PATH = "C:\Program Files\NASM;$env:PATH" }
+          cargo build --release --locked --target ${{ matrix.target }} --bin botcoin-node
+      - name: Verify binary and package .zip
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event.inputs.tag }}" -ne "") { "${{ github.event.inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $bin = "target\${{ matrix.target }}\release\botcoin-node.exe"
+          Get-Item $bin | Format-List Name, Length
+          if ("${{ matrix.native_run }}" -eq "true") {
+            & $bin --version
+          }
+          New-Item -ItemType Directory -Force -Path "release-artifacts", "pkg-win" | Out-Null
+          Copy-Item $bin, "README.md", "LICENSE", "SECURITY.md" -Destination "pkg-win\"
+          $zip = "release-artifacts\botcoin-$tag-${{ matrix.target }}.zip"
+          Compress-Archive -Path "pkg-win\*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  botcoin-$tag-${{ matrix.target }}.zip" | Out-File -Encoding ascii "release-artifacts\SHA256SUMS-windows-${{ matrix.arch_label }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-${{ matrix.arch_label }}
+          path: release-artifacts/*
+
+  build-macos:
+    name: macOS (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch_label: aarch64
+            native_run: true
+          - target: x86_64-apple-darwin
+            arch_label: x86_64
+            native_run: false
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build release botcoin-node (all PQ features enabled)
+        run: cargo build --release --locked --target ${{ matrix.target }} --bin botcoin-node
+      - name: Verify binary and package .tar.gz + .dmg
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          BIN="target/${{ matrix.target }}/release/botcoin-node"
+          strip -x "$BIN" || true
+          file "$BIN"
+          otool -L "$BIN"
+          if [ "${{ matrix.native_run }}" = "true" ]; then
+            "$BIN" --version
+          fi
+          mkdir -p release-artifacts pkg-mac
+          cp "$BIN" README.md LICENSE SECURITY.md pkg-mac/
+          tar -C pkg-mac -czf "release-artifacts/botcoin-${TAG}-${{ matrix.target }}.tar.gz" .
+          hdiutil create -volname "BotCoin-${TAG}" -srcfolder pkg-mac -ov -format UDZO \
+            "release-artifacts/botcoin-${TAG}-${{ matrix.target }}.dmg"
+          (cd release-artifacts && shasum -a 256 botcoin-* > "SHA256SUMS-macos-${{ matrix.arch_label }}.txt")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ matrix.arch_label }}
+          path: release-artifacts/*
+
+  build-android:
+    name: Android ARM64 Termux (aarch64-linux-android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cmake & perl
+        run: sudo apt-get update && sudo apt-get install -y cmake perl
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Build & verify Android ARM64 binary (API 24+, 16 KB aligned)
+        env:
+          ANDROID_NDK_ROOT: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          chmod +x scripts/build_android_aarch64.sh
+          ./scripts/build_android_aarch64.sh
+      - name: Package Android Termux artifacts
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p release-artifacts
+          cp dist/android-aarch64/botcoin-node "release-artifacts/botcoin-node-android-aarch64"
+          cp dist/android-aarch64/INSTALL-TERMUX.md "release-artifacts/INSTALL-TERMUX.md"
+          tar -C dist/android-aarch64 -czf "release-artifacts/botcoin-${TAG}-aarch64-linux-android-termux.tar.gz" \
+            botcoin-node INSTALL-TERMUX.md SHA256SUMS
+          (cd release-artifacts && sha256sum botcoin-* > SHA256SUMS-android-aarch64.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-aarch64
+          path: release-artifacts/*
+
+  build-freebsd:
+    name: FreeBSD x86_64 (Experimental)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build BotCoin inside FreeBSD 14.2 VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y rust cmake perl5 gmake
+          run: |
+            cargo build --release --locked --bin botcoin-node
+            file target/release/botcoin-node
+            ./target/release/botcoin-node --version
+            mkdir -p release-artifacts pkg-bsd
+            cp target/release/botcoin-node README.md LICENSE SECURITY.md pkg-bsd/
+            TAG="${GITHUB_REF_NAME:-v0.3.0}"
+            tar -C pkg-bsd -czf "release-artifacts/botcoin-${TAG}-x86_64-unknown-freebsd.tar.gz" .
+            (cd release-artifacts && sha256 -r botcoin-* > SHA256SUMS-freebsd-x86_64.txt)
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: release-freebsd-x86_64
+          path: release-artifacts/*
+
+  publish-draft-release:
+    name: Publish Draft GitHub Release
+    needs: [build-linux, build-windows, build-macos, build-android, build-freebsd]
+    if: always() && needs.build-linux.result == 'success' && needs.build-android.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+          merge-multiple: true
+      - name: Combine SHA256SUMS and prepare assets
+        run: |
+          mkdir -p final-release
+          for f in all-artifacts/*; do
+            base="$(basename "$f")"
+            case "$base" in
+              SHA256SUMS-*.txt) cat "$f" >> final-release/SHA256SUMS ;;
+              *) cp "$f" "final-release/$base" ;;
+            esac
+          done
+          sort -u -o final-release/SHA256SUMS final-release/SHA256SUMS
+          ls -lh final-release/
+          cat final-release/SHA256SUMS
+      - name: Create Draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: BotCoin ${{ github.event.inputs.tag || github.ref_name }} (Post-Quantum Testnet)
+          draft: true
+          prerelease: true
+          body_path: dist/RELEASE_NOTES_v0.3.0.md
+          files: final-release/*
